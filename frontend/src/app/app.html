@@ -16,7 +16,7 @@
             <span class="selected-language">{{ selectedLanguageName }}</span>
             <span class="dropdown-arrow" [class.open]="isLanguageDropdownOpen()">▼</span>
           </div>
-          
+
           @if (isLanguageDropdownOpen()) {
             <div class="dropdown-menu" (click)="$event.stopPropagation()">
               <div class="search-container">
@@ -29,10 +29,10 @@
                 />
                 <span class="search-icon">🔍</span>
               </div>
-              
+
               <div class="language-options">
                 @for (lang of filteredLanguages; track lang.code) {
-                  <div 
+                  <div
                     class="language-option"
                     [class.selected]="lang.code === selectedLanguage()"
                     (click)="selectLanguage(lang.code)"
@@ -41,7 +41,7 @@
                     <span class="lang-code">{{ lang.code.toUpperCase() }}</span>
                   </div>
                 }
-                
+
                 @if (filteredLanguages.length === 0) {
                   <div class="no-results">No languages found</div>
                 }
@@ -49,7 +49,7 @@
             </div>
           }
         </div>
-        
+
         <!-- Backdrop to close dropdown when clicking outside -->
         @if (isLanguageDropdownOpen()) {
           <div class="dropdown-backdrop" (click)="closeLanguageDropdown()"></div>
@@ -135,6 +135,9 @@
               } @else {
                 <span>📋 Copy</span>
               }
+            </button>
+            <button type="button" class="download-btn" (click)="downloadResult()">
+              <span>⬇️ Download</span>
             </button>
           </div>
         </div>

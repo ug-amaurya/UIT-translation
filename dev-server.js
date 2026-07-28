@@ -74,6 +74,31 @@ const shouldTranslateField = (key, value) => {
   return true;
 };
 
+// Translate a flat list of strings concurrently (mirrors api/translate.js bulk mode)
+const translateManyConcurrently = async (strings, targetLanguage, concurrency = 10) => {
+  const results = new Array(strings.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (true) {
+      const i = nextIndex++;
+      if (i >= strings.length) return;
+
+      try {
+        const result = await translate(strings[i], null, targetLanguage);
+        results[i] = result.translation || strings[i];
+      } catch (error) {
+        results[i] = strings[i]; // Fall back to original text on error
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, strings.length) }, () => worker());
+  await Promise.all(workers);
+
+  return results;
+};
+
 // Helper function to translate a single text value
 const translateText = async (text, targetLanguage) => {
   if (!text || typeof text !== "string" || !text.trim()) {
@@ -173,7 +198,7 @@ app.post("/api/translate", async (req, res) => {
   );
 
   try {
-    const { text, object, targetLanguage, mode } = req.body;
+    const { text, object, strings, targetLanguage, mode } = req.body;
 
     // Validate target language
     if (!targetLanguage || typeof targetLanguage !== "string") {
@@ -181,6 +206,27 @@ app.post("/api/translate", async (req, res) => {
         error:
           'Missing or invalid "targetLanguage" parameter. Must be a valid language code (e.g., "es", "fr", "de").',
       });
+    }
+
+    // Bulk string translation - chunked client-side callers send a flat list
+    // of strings here instead of one giant object, so no request risks a timeout.
+    if (strings !== undefined) {
+      if (!Array.isArray(strings) || strings.length === 0) {
+        return res.status(400).json({
+          error: 'Parameter "strings" must be a non-empty array of strings',
+        });
+      }
+
+      if (!translate) {
+        return res.status(503).json({
+          error:
+            "Translation service not available. Please run: cd api && npm install",
+          details: "bing-translate-api module not found",
+        });
+      }
+
+      const translations = await translateManyConcurrently(strings, targetLanguage, 10);
+      return res.status(200).json({ translations, targetLanguage });
     }
 
     // Validate translation input - accept either text OR object

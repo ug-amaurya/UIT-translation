@@ -117,6 +117,43 @@ function logError(error, context = {}) {
   }
 }
 
+async function translateManyConcurrently(strings, targetLanguage, concurrency = 10) {
+  const results = new Array(strings.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (true) {
+      const i = nextIndex++;
+      if (i >= strings.length) return;
+
+      const str = strings[i];
+      const cacheKey = `text:${str.toLowerCase()}|${targetLanguage.toLowerCase()}`;
+
+      if (translationCache.has(cacheKey)) {
+        results[i] = translationCache.get(cacheKey).translatedText;
+        continue;
+      }
+
+      try {
+        const result = await translate(str, null, targetLanguage);
+        results[i] = result.translation;
+        translationCache.set(cacheKey, { translatedText: result.translation });
+        cacheTimestamps.set(cacheKey, Date.now());
+      } catch (error) {
+        const errorMsg = `[bulk:${i}] ${error.message || error}`;
+        translationErrors.push(errorMsg);
+        logError(error, { bulkIndex: i, value: str });
+        results[i] = str; // Fall back to original text on error
+      }
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(concurrency, strings.length) }, () => worker());
+  await Promise.all(workers);
+
+  return results;
+}
+
 function logRequest(req, result) {
   if (config.logging.enabled && config.logging.level === "info") {
     const timestamp = new Date().toISOString();
@@ -225,7 +262,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const { text, object, targetLanguage } = req.body;
+    const { text, object, strings, targetLanguage } = req.body;
 
     // Validate target language
     if (!targetLanguage || typeof targetLanguage !== "string") {
@@ -236,6 +273,54 @@ export default async function handler(req, res) {
         supportedLanguages:
           "https://docs.microsofttranslator.com/languages.html",
       });
+    }
+
+    // =============================================
+    // BULK STRING TRANSLATION (chunked client-side callers)
+    // =============================================
+    // Translates a flat list of strings concurrently in a single request.
+    // Large objects should be flattened and chunked client-side into calls
+    // here so no single request risks the platform's maxDuration ceiling.
+    if (strings !== undefined) {
+      if (!Array.isArray(strings) || strings.length === 0) {
+        return res.status(400).json({
+          error: "Invalid strings input",
+          message: 'Parameter "strings" must be a non-empty array of strings',
+        });
+      }
+
+      if (strings.length > 200) {
+        return res.status(400).json({
+          error: "Too many strings",
+          message:
+            'A single request supports at most 200 strings in "strings". Please split into smaller batches.',
+        });
+      }
+
+      const translations = await translateManyConcurrently(
+        strings,
+        targetLanguage,
+        10,
+      );
+
+      requestMetrics.successful++;
+
+      const bulkResponse = {
+        translations,
+        targetLanguage,
+        processingTime: Date.now() - startTime,
+        timestamp: new Date().toISOString(),
+        rateLimit: {
+          remaining: rateLimitResult.remaining,
+          resetTime: rateLimitResult.resetTime,
+        },
+        translationErrors:
+          translationErrors.length > 0 ? [...translationErrors] : undefined,
+      };
+
+      translationErrors.length = 0;
+
+      return res.status(200).json(bulkResponse);
     }
 
     // Validate translation input

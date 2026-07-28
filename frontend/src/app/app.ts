@@ -2,7 +2,7 @@ import { Component, signal, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
-import { TranslationService, TranslationResponse } from './translation.service';
+import { TranslationService } from './translation.service';
 
 @Component({
   selector: 'app-root',
@@ -109,33 +109,19 @@ export class App {
    * Translate JSON object content
    */
   private async translateJsonContent(jsonText: string, language: string): Promise<void> {
+    let jsonObject: any;
     try {
-      // Try enhanced object translation first
-      try {
-        const jsonObject = JSON.parse(jsonText);
-        const result = await this.translationService.translateComplexObject(jsonObject, language);
-
-        if (result && result.translatedObject) {
-          this.translatedResult.set(JSON.stringify(result.translatedObject, null, 2));
-          this.errorMessage.set('');
-          return;
-        }
-      } catch (enhancedError) {
-        // Fallback to standard translation
-      }
-
-      // Fallback to standard object translation
-      const jsonObject = JSON.parse(jsonText);
-      const translatedObject = await this.translationService.translateObject(jsonObject, language);
-      this.translatedResult.set(JSON.stringify(translatedObject, null, 2));
-      this.errorMessage.set('');
+      jsonObject = JSON.parse(jsonText);
     } catch (parseError) {
-      if (parseError instanceof SyntaxError) {
-        this.errorMessage.set('Invalid JSON format. Please check your input.');
-      } else {
-        throw parseError;
-      }
+      this.errorMessage.set('Invalid JSON format. Please check your input.');
+      return;
     }
+
+    // Chunked translation: flattens the object into small batches of strings
+    // so large forms never risk a single request timing out.
+    const result = await this.translationService.translateObjectChunked(jsonObject, language);
+    this.translatedResult.set(JSON.stringify(result.translatedObject, null, 2));
+    this.errorMessage.set('');
   }
 
   /**
@@ -218,6 +204,33 @@ export class App {
       this.copySuccess.set(true);
       setTimeout(() => this.copySuccess.set(false), 2000);
     }
+  }
+
+  /**
+   * Download the translated JSON as a file named {langCode}_{dateTime}.json
+   */
+  downloadResult(): void {
+    if (!this.translatedResult()) return;
+
+    const filename = `${this.selectedLanguage()}_${this.formatDateTimeForFilename(new Date())}.json`;
+
+    const blob = new Blob([this.translatedResult()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  private formatDateTimeForFilename(date: Date): string {
+    const pad = (n: number) => n.toString().padStart(2, '0');
+    return (
+      `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}_` +
+      `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+    );
   }
 
   /**

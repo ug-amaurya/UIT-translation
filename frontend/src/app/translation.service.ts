@@ -6,7 +6,13 @@ import { catchError, map } from 'rxjs/operators';
 export interface TranslationRequest {
   text?: string;
   object?: any;
+  strings?: string[];
   targetLanguage: string;
+}
+
+interface TranslatableLeaf {
+  path: (string | number)[];
+  value: string;
 }
 
 export interface TranslationResponse {
@@ -132,6 +138,168 @@ export class TranslationService {
     } catch (error: any) {
       throw this.createEnhancedError(error, 'Complex object translation failed');
     }
+  }
+
+  /**
+   * Translate large objects without risking a serverless timeout.
+   * Flattens the object into a flat list of translatable strings client-side,
+   * sends them to the API in small concurrent batches, then reassembles the
+   * object from the translated strings. Every request is small and fast
+   * regardless of how large the overall object is.
+   * @param obj - Object to translate (supports nested structures)
+   * @param targetLanguage - Target language code
+   * @param chunkSize - Strings per request (default: 40)
+   * @param concurrency - Concurrent in-flight requests (default: 3)
+   * @returns Promise<TranslationResponse>
+   */
+  async translateObjectChunked(
+    obj: any,
+    targetLanguage: string,
+    chunkSize: number = 40,
+    concurrency: number = 3,
+  ): Promise<TranslationResponse> {
+    if (!targetLanguage) {
+      throw new Error('Target language is required');
+    }
+
+    if (!obj || typeof obj !== 'object') {
+      throw new Error('Invalid object provided for translation');
+    }
+
+    const startTime = Date.now();
+    const leaves = this.collectTranslatableLeaves(obj);
+    const translatedObject = JSON.parse(JSON.stringify(obj));
+
+    if (leaves.length > 0) {
+      const chunks: TranslatableLeaf[][] = [];
+      for (let i = 0; i < leaves.length; i += chunkSize) {
+        chunks.push(leaves.slice(i, i + chunkSize));
+      }
+
+      let nextChunkIndex = 0;
+      const runWorker = async (): Promise<void> => {
+        while (true) {
+          const i = nextChunkIndex++;
+          if (i >= chunks.length) return;
+
+          const chunk = chunks[i];
+          const translations = await this.translateStringsBulk(
+            chunk.map((leaf) => leaf.value),
+            targetLanguage,
+          );
+          chunk.forEach((leaf, idx) => {
+            this.setAtPath(translatedObject, leaf.path, translations[idx] ?? leaf.value);
+          });
+        }
+      };
+
+      const workers = Array.from({ length: Math.min(concurrency, chunks.length) }, () =>
+        runWorker(),
+      );
+      await Promise.all(workers);
+    }
+
+    return {
+      translatedObject,
+      sourceLanguage: 'auto-detected',
+      targetLanguage,
+      cached: false,
+      processingTime: Date.now() - startTime,
+      rateLimit: { remaining: 0, resetTime: 0 },
+    } as TranslationResponse;
+  }
+
+  /**
+   * Translate a flat batch of strings in a single request (server translates
+   * them concurrently). Used internally by translateObjectChunked.
+   * @param strings - Strings to translate (max 200 per call, matches API limit)
+   * @param targetLanguage - Target language code
+   * @returns Promise<string[]> - Translations in the same order as input
+   */
+  async translateStringsBulk(strings: string[], targetLanguage: string): Promise<string[]> {
+    if (!strings || strings.length === 0) {
+      return [];
+    }
+
+    const request: TranslationRequest = {
+      strings,
+      targetLanguage: targetLanguage.toLowerCase(),
+    };
+
+    try {
+      const response = await this.http
+        .post<{ translations: string[] }>(this.apiUrl, request, this.httpOptions)
+        .toPromise();
+      return response?.translations ?? strings;
+    } catch (error: any) {
+      throw this.createEnhancedError(error, 'Bulk string translation failed');
+    }
+  }
+
+  /**
+   * Mirrors the server's shouldTranslateField skip rules (URLs, emails, UUIDs,
+   * pure numbers, and short ID-like tokens are left untranslated).
+   */
+  private shouldTranslateLeaf(value: string): boolean {
+    const trimmed = value.trim();
+    if (!trimmed) return false;
+
+    const skipPatterns = [
+      /^https?:\/\//i,
+      /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/,
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i,
+      /^\d+$/,
+      /^[a-zA-Z0-9_-]+$/,
+    ];
+
+    return !skipPatterns.some((pattern) => pattern.test(trimmed));
+  }
+
+  /**
+   * Recursively walks an object/array and collects the paths + values of every
+   * translatable string leaf, in the same traversal order the server used.
+   */
+  private collectTranslatableLeaves(
+    obj: any,
+    leaves: TranslatableLeaf[] = [],
+    path: (string | number)[] = [],
+  ): TranslatableLeaf[] {
+    if (obj === null || obj === undefined) {
+      return leaves;
+    }
+
+    if (typeof obj === 'string') {
+      if (this.shouldTranslateLeaf(obj)) {
+        leaves.push({ path: [...path], value: obj });
+      }
+      return leaves;
+    }
+
+    if (Array.isArray(obj)) {
+      obj.forEach((item, i) => this.collectTranslatableLeaves(item, leaves, [...path, i]));
+      return leaves;
+    }
+
+    if (typeof obj === 'object') {
+      Object.entries(obj).forEach(([key, value]) =>
+        this.collectTranslatableLeaves(value, leaves, [...path, key]),
+      );
+      return leaves;
+    }
+
+    return leaves;
+  }
+
+  /**
+   * Assigns a value into a deep-cloned object at the given path (as produced
+   * by collectTranslatableLeaves).
+   */
+  private setAtPath(obj: any, path: (string | number)[], value: string): void {
+    let current = obj;
+    for (let i = 0; i < path.length - 1; i++) {
+      current = current[path[i]];
+    }
+    current[path[path.length - 1]] = value;
   }
 
   /**
