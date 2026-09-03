@@ -5,149 +5,353 @@
     <p>Transform Webform objects into multiple languages with precision</p>
   </header>
 
-  <!-- Translation Form -->
-  <main class="app-main">
-    <div class="translation-controls">
-      <!-- Language Selector -->
-      <div class="language-selector">
-        <label for="language">Target Language:</label>
-        <div class="custom-dropdown" (click)="toggleLanguageDropdown()">
-          <div class="dropdown-trigger">
-            <span class="selected-language">{{ selectedLanguageName }}</span>
-            <span class="dropdown-arrow" [class.open]="isLanguageDropdownOpen()">▼</span>
+  <!-- App mode tabs -->
+  <nav class="app-mode-tabs">
+    <button
+      type="button"
+      class="mode-tab"
+      [class.active]="appMode() === 'translate'"
+      (click)="setAppMode('translate')"
+    >
+      🌍 Translate
+    </button>
+    <button
+      type="button"
+      class="mode-tab"
+      [class.active]="appMode() === 'compare'"
+      (click)="setAppMode('compare')"
+    >
+      🔍 Compare JSON
+    </button>
+  </nav>
+
+  @if (appMode() === 'translate') {
+    <!-- Translation Form -->
+    <main class="app-main">
+      <div class="translation-controls">
+        <!-- Language Selector -->
+        <div class="language-selector">
+          <label for="language">Target Language:</label>
+          <div class="custom-dropdown" (click)="toggleLanguageDropdown()">
+            <div class="dropdown-trigger">
+              <span class="selected-language">{{ selectedLanguageName }}</span>
+              <span class="dropdown-arrow" [class.open]="isLanguageDropdownOpen()">▼</span>
+            </div>
+
+            @if (isLanguageDropdownOpen()) {
+              <div class="dropdown-menu" (click)="$event.stopPropagation()">
+                <div class="search-container">
+                  <input
+                    type="text"
+                    [(ngModel)]="languageSearchQuery"
+                    placeholder="Search languages..."
+                    class="language-search-input"
+                    (click)="$event.stopPropagation()"
+                  />
+                  <span class="search-icon">🔍</span>
+                </div>
+
+                <div class="language-options">
+                  @for (lang of filteredLanguages; track lang.code) {
+                    <div
+                      class="language-option"
+                      [class.selected]="lang.code === selectedLanguage()"
+                      (click)="selectLanguage(lang.code)"
+                    >
+                      <span class="lang-name">{{ lang.name }}</span>
+                      <span class="lang-code">{{ lang.code.toUpperCase() }}</span>
+                    </div>
+                  }
+
+                  @if (filteredLanguages.length === 0) {
+                    <div class="no-results">No languages found</div>
+                  }
+                </div>
+              </div>
+            }
           </div>
 
+          <!-- Backdrop to close dropdown when clicking outside -->
           @if (isLanguageDropdownOpen()) {
-            <div class="dropdown-menu" (click)="$event.stopPropagation()">
-              <div class="search-container">
-                <input
-                  type="text"
-                  [(ngModel)]="languageSearchQuery"
-                  placeholder="Search languages..."
-                  class="language-search-input"
-                  (click)="$event.stopPropagation()"
-                />
-                <span class="search-icon">🔍</span>
-              </div>
+            <div class="dropdown-backdrop" (click)="closeLanguageDropdown()"></div>
+          }
+        </div>
+      </div>
 
-              <div class="language-options">
-                @for (lang of filteredLanguages; track lang.code) {
-                  <div
-                    class="language-option"
-                    [class.selected]="lang.code === selectedLanguage()"
-                    (click)="selectLanguage(lang.code)"
-                  >
-                    <span class="lang-name">{{ lang.name }}</span>
-                    <span class="lang-code">{{ lang.code.toUpperCase() }}</span>
-                  </div>
-                }
+      <!-- Input Section -->
+      <div class="input-section">
+        <div class="input-header">
+          <h3>📝 Input Webform JSON</h3>
+          <div class="sample-buttons">
+            <button type="button" class="sample-btn server-test" (click)="testServerTranslation()">
+              🧪 Test Server Translation
+            </button>
+          </div>
+        </div>
 
-                @if (filteredLanguages.length === 0) {
-                  <div class="no-results">No languages found</div>
-                }
+        <div class="json-toolbar">
+          <button type="button" class="tool-btn" (click)="formatInput()">🪄 Format</button>
+          <button type="button" class="tool-btn" (click)="minifyInput()">📦 Minify</button>
+          <div class="view-toggle">
+            <button
+              type="button"
+              class="view-toggle-btn"
+              [class.active]="inputViewMode() === 'text'"
+              (click)="setInputViewMode('text')"
+            >
+              Text
+            </button>
+            <button
+              type="button"
+              class="view-toggle-btn"
+              [class.active]="inputViewMode() === 'tree'"
+              (click)="setInputViewMode('tree')"
+            >
+              Tree
+            </button>
+          </div>
+        </div>
+
+        @if (inputViewMode() === 'text') {
+          <textarea
+            [(ngModel)]="inputText"
+            placeholder="Enter Webform JSON object to translate..."
+            rows="12"
+            class="input-textarea"
+          ></textarea>
+        } @else {
+          <div class="input-tree-view">
+            <app-json-tree [value]="parsedInput" />
+          </div>
+        }
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="action-buttons">
+        <button
+          type="button"
+          class="translate-btn"
+          (click)="onTranslate()"
+          [disabled]="isLoading() || !inputText().trim()"
+        >
+          @if (isLoading()) {
+            <div class="loader"></div>
+            <span>Translating...</span>
+          } @else {
+            <span class="translate-icon">🌍</span>
+            <span>Translate JSON</span>
+          }
+        </button>
+
+        <button
+          type="button"
+          class="clear-btn"
+          (click)="clearAll()"
+          [disabled]="isLoading() || (!inputText() && !translatedResult())"
+        >
+          <span>🗑️</span>
+          <span>Clear All</span>
+        </button>
+      </div>
+
+      <!-- Error Message -->
+      @if (errorMessage()) {
+        <div class="error-message">⚠️ {{ errorMessage() }}</div>
+      }
+
+      <!-- Results Section -->
+      @if (translatedResult()) {
+        <div class="results-section">
+          <div class="results-header">
+            <h3>🎯 Translated JSON</h3>
+            <div class="results-controls">
+              @if (outputViewMode() === 'text') {
+                <div class="search-container">
+                  <input
+                    type="text"
+                    [(ngModel)]="searchQuery"
+                    placeholder="Search in results..."
+                    class="search-input"
+                  />
+                  <span class="search-icon">🔍</span>
+                </div>
+              }
+              <div class="view-toggle">
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  [class.active]="outputViewMode() === 'text'"
+                  (click)="setOutputViewMode('text')"
+                >
+                  Text
+                </button>
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  [class.active]="outputViewMode() === 'tree'"
+                  (click)="setOutputViewMode('tree')"
+                >
+                  Tree
+                </button>
+                <button
+                  type="button"
+                  class="view-toggle-btn"
+                  [class.active]="outputViewMode() === 'diff'"
+                  (click)="setOutputViewMode('diff')"
+                >
+                  Diff
+                </button>
               </div>
+              <button
+                type="button"
+                class="copy-btn"
+                (click)="copyResult()"
+                [class.success]="copySuccess()"
+              >
+                @if (copySuccess()) {
+                  <span>✓ Copied!</span>
+                } @else {
+                  <span>📋 Copy</span>
+                }
+              </button>
+              <button type="button" class="download-btn" (click)="downloadResult()">
+                <span>⬇️ Download</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="results-content">
+            @if (outputViewMode() === 'text') {
+              <pre class="json-result" [innerHTML]="filteredResult"></pre>
+            } @else if (outputViewMode() === 'tree') {
+              <app-json-tree [value]="parsedOutput" />
+            } @else {
+              @if (inputOutputDiffSummary; as summary) {
+                <div class="diff-summary">
+                  <span class="diff-badge added">+{{ summary.added }} added</span>
+                  <span class="diff-badge removed">−{{ summary.removed }} removed</span>
+                  <span class="diff-badge changed">~{{ summary.changed }} changed</span>
+                </div>
+              }
+              <app-json-diff-view [diff]="inputOutputDiff" />
+            }
+          </div>
+        </div>
+      }
+    </main>
+  } @else {
+    <!-- Compare JSON tool -->
+    <main class="app-main">
+      @if (compareError()) {
+        <div class="error-message">⚠️ {{ compareError() }}</div>
+      }
+
+      <div class="compare-panels">
+        <div class="compare-panel">
+          <div class="input-header">
+            <h3>JSON A</h3>
+          </div>
+          <div class="json-toolbar">
+            <button type="button" class="tool-btn" (click)="formatCompare('left')">🪄 Format</button>
+            <button type="button" class="tool-btn" (click)="minifyCompare('left')">📦 Minify</button>
+            <div class="view-toggle">
+              <button
+                type="button"
+                class="view-toggle-btn"
+                [class.active]="compareLeftViewMode() === 'text'"
+                (click)="setCompareViewMode('left', 'text')"
+              >
+                Text
+              </button>
+              <button
+                type="button"
+                class="view-toggle-btn"
+                [class.active]="compareLeftViewMode() === 'tree'"
+                (click)="setCompareViewMode('left', 'tree')"
+              >
+                Tree
+              </button>
+            </div>
+          </div>
+          @if (compareLeftViewMode() === 'text') {
+            <textarea
+              [(ngModel)]="compareLeftText"
+              placeholder="Paste JSON A..."
+              rows="14"
+              class="input-textarea"
+            ></textarea>
+          } @else {
+            <div class="input-tree-view">
+              <app-json-tree [value]="parsedCompareLeft" />
             </div>
           }
         </div>
 
-        <!-- Backdrop to close dropdown when clicking outside -->
-        @if (isLanguageDropdownOpen()) {
-          <div class="dropdown-backdrop" (click)="closeLanguageDropdown()"></div>
-        }
-      </div>
-    </div>
-
-    <!-- Input Section -->
-    <div class="input-section">
-      <div class="input-header">
-        <h3>📝 Input Webform JSON</h3>
-        <div class="sample-buttons">
-          <button type="button" class="sample-btn server-test" (click)="testServerTranslation()">
-            🧪 Test Server Translation
-          </button>
+        <div class="compare-panel">
+          <div class="input-header">
+            <h3>JSON B</h3>
+          </div>
+          <div class="json-toolbar">
+            <button type="button" class="tool-btn" (click)="formatCompare('right')">🪄 Format</button>
+            <button type="button" class="tool-btn" (click)="minifyCompare('right')">📦 Minify</button>
+            <div class="view-toggle">
+              <button
+                type="button"
+                class="view-toggle-btn"
+                [class.active]="compareRightViewMode() === 'text'"
+                (click)="setCompareViewMode('right', 'text')"
+              >
+                Text
+              </button>
+              <button
+                type="button"
+                class="view-toggle-btn"
+                [class.active]="compareRightViewMode() === 'tree'"
+                (click)="setCompareViewMode('right', 'tree')"
+              >
+                Tree
+              </button>
+            </div>
+          </div>
+          @if (compareRightViewMode() === 'text') {
+            <textarea
+              [(ngModel)]="compareRightText"
+              placeholder="Paste JSON B..."
+              rows="14"
+              class="input-textarea"
+            ></textarea>
+          } @else {
+            <div class="input-tree-view">
+              <app-json-tree [value]="parsedCompareRight" />
+            </div>
+          }
         </div>
       </div>
 
-      <textarea
-        [(ngModel)]="inputText"
-        placeholder="Enter Webform JSON object to translate..."
-        rows="12"
-        class="input-textarea"
-      ></textarea>
-    </div>
+      <div class="action-buttons">
+        <button type="button" class="clear-btn" (click)="clearCompare()">
+          <span>🗑️</span>
+          <span>Clear Both</span>
+        </button>
+      </div>
 
-    <!-- Action Buttons -->
-    <div class="action-buttons">
-      <button
-        type="button"
-        class="translate-btn"
-        (click)="onTranslate()"
-        [disabled]="isLoading() || !inputText().trim()"
-      >
-        @if (isLoading()) {
-          <div class="loader"></div>
-          <span>Translating...</span>
-        } @else {
-          <span class="translate-icon">🌍</span>
-          <span>Translate JSON</span>
-        }
-      </button>
-
-      <button
-        type="button"
-        class="clear-btn"
-        (click)="clearAll()"
-        [disabled]="isLoading() || (!inputText() && !translatedResult())"
-      >
-        <span>🗑️</span>
-        <span>Clear All</span>
-      </button>
-    </div>
-
-    <!-- Error Message -->
-    @if (errorMessage()) {
-      <div class="error-message">⚠️ {{ errorMessage() }}</div>
-    }
-
-    <!-- Results Section -->
-    @if (translatedResult()) {
       <div class="results-section">
         <div class="results-header">
-          <h3>🎯 Translated JSON</h3>
-          <div class="results-controls">
-            <div class="search-container">
-              <input
-                type="text"
-                [(ngModel)]="searchQuery"
-                placeholder="Search in results..."
-                class="search-input"
-              />
-              <span class="search-icon">🔍</span>
-            </div>
-            <button
-              type="button"
-              class="copy-btn"
-              (click)="copyResult()"
-              [class.success]="copySuccess()"
-            >
-              @if (copySuccess()) {
-                <span>✓ Copied!</span>
-              } @else {
-                <span>📋 Copy</span>
-              }
-            </button>
-            <button type="button" class="download-btn" (click)="downloadResult()">
-              <span>⬇️ Download</span>
-            </button>
-          </div>
+          <h3>🔍 Diff (A → B)</h3>
         </div>
-
         <div class="results-content">
-          <pre class="json-result" [innerHTML]="filteredResult"></pre>
+          @if (compareDiffSummary; as summary) {
+            <div class="diff-summary">
+              <span class="diff-badge added">+{{ summary.added }} added</span>
+              <span class="diff-badge removed">−{{ summary.removed }} removed</span>
+              <span class="diff-badge changed">~{{ summary.changed }} changed</span>
+            </div>
+          }
+          <app-json-diff-view [diff]="compareDiff" />
         </div>
       </div>
-    }
-  </main>
+    </main>
+  }
 
   <!-- Footer -->
   <footer class="app-footer">

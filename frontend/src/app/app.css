@@ -669,3 +669,158 @@
     font-size: 2rem;
   }
 }
+
+/* App mode tabs (Translate / Compare JSON) */
+.app-mode-tabs {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+  margin-bottom: 1.5rem;
+}
+
+.mode-tab {
+  background: rgba(255, 255, 255, 0.15);
+  color: white;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  padding: 0.75rem 1.5rem;
+  border-radius: 10px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.mode-tab:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.mode-tab.active {
+  background: white;
+  color: #4a5568;
+  border-color: white;
+}
+
+/* JSON toolbar: format / minify / text-tree toggle */
+.json-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.tool-btn {
+  background: #edf2f7;
+  color: #2d3748;
+  border: 1px solid #e2e8f0;
+  padding: 0.5rem 1rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.tool-btn:hover {
+  background: #e2e8f0;
+}
+
+.view-toggle {
+  display: flex;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  overflow: hidden;
+  margin-left: auto;
+}
+
+.view-toggle-btn {
+  background: white;
+  color: #4a5568;
+  border: none;
+  padding: 0.5rem 1rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  border-right: 1px solid #e2e8f0;
+}
+
+.view-toggle-btn:last-child {
+  border-right: none;
+}
+
+.view-toggle-btn.active {
+  background: #667eea;
+  color: white;
+}
+
+/* Tree view container (input panel + standalone compare panels) */
+.input-tree-view {
+  width: 100%;
+  min-height: 280px;
+  max-height: 500px;
+  padding: 1.5rem;
+  border: 2px solid #e2e8f0;
+  border-radius: 12px;
+  background: #1a202c;
+  overflow: auto;
+  box-sizing: border-box;
+}
+
+/* Diff summary badges */
+.diff-summary {
+  display: flex;
+  gap: 0.75rem;
+  padding: 1rem 2rem 0;
+  background: #1a202c;
+  flex-wrap: wrap;
+}
+
+.diff-badge {
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.diff-badge.added {
+  background: rgba(76, 175, 80, 0.15);
+  color: #4caf50;
+}
+
+.diff-badge.removed {
+  background: rgba(244, 67, 54, 0.15);
+  color: #f44336;
+}
+
+.diff-badge.changed {
+  background: rgba(255, 193, 7, 0.15);
+  color: #d4a017;
+}
+
+.results-content app-json-tree,
+.results-content app-json-diff-view {
+  display: block;
+  padding: 2rem;
+  background: #1a202c;
+  max-height: 500px;
+  overflow: auto;
+}
+
+/* Compare JSON tool layout */
+.compare-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.compare-panel .input-header {
+  margin-bottom: 0.75rem;
+}
+
+@media (max-width: 900px) {
+  .compare-panels {
+    grid-template-columns: 1fr;
+  }
+}

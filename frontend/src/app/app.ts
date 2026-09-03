@@ -3,15 +3,37 @@ import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
 import { TranslationService } from './translation.service';
+import { JsonTreeComponent } from './json-tools/json-tree.component';
+import { JsonDiffViewComponent } from './json-tools/json-diff-view.component';
+import { computeJsonDiff, summarizeDiff, DiffNode } from './json-tools/json-diff.util';
+
+type JsonViewMode = 'text' | 'tree';
+type ResultViewMode = 'text' | 'tree' | 'diff';
+type AppMode = 'translate' | 'compare';
+type CompareSide = 'left' | 'right';
 
 @Component({
   selector: 'app-root',
-  imports: [CommonModule, FormsModule, RouterOutlet],
+  imports: [CommonModule, FormsModule, RouterOutlet, JsonTreeComponent, JsonDiffViewComponent],
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
 export class App {
   private translationService = inject(TranslationService);
+
+  // Top-level app mode: the translate workflow, or the standalone JSON compare tool
+  appMode = signal<AppMode>('translate');
+
+  // View-mode toggles for the translate workflow's input/output JSON panels
+  inputViewMode = signal<JsonViewMode>('text');
+  outputViewMode = signal<ResultViewMode>('text');
+
+  // Standalone JSON compare tool state
+  compareLeftText = signal('');
+  compareRightText = signal('');
+  compareLeftViewMode = signal<JsonViewMode>('text');
+  compareRightViewMode = signal<JsonViewMode>('text');
+  compareError = signal('');
 
   title = signal('🌍 Web-Form Translation Studio');
 
@@ -48,6 +70,134 @@ export class App {
     return selected ? selected.name : 'Select Language';
   }
 
+  // === JSON tools: format / minify / tree view / diff ===================
+
+  private safeParseJson(text: string): unknown {
+    const trimmed = text.trim();
+    if (!trimmed) return null;
+    try {
+      return JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+
+  get parsedInput(): unknown {
+    return this.safeParseJson(this.inputText());
+  }
+
+  get parsedOutput(): unknown {
+    return this.safeParseJson(this.translatedResult());
+  }
+
+  get inputOutputDiff(): DiffNode | null {
+    const a = this.parsedInput;
+    const b = this.parsedOutput;
+    return a !== null && b !== null ? computeJsonDiff(a, b) : null;
+  }
+
+  get inputOutputDiffSummary() {
+    const diff = this.inputOutputDiff;
+    return diff ? summarizeDiff(diff) : null;
+  }
+
+  setInputViewMode(mode: JsonViewMode): void {
+    this.inputViewMode.set(mode);
+  }
+
+  setOutputViewMode(mode: ResultViewMode): void {
+    this.outputViewMode.set(mode);
+  }
+
+  /** Pretty-prints the input JSON in place. No-op with an error message if invalid. */
+  formatInput(): void {
+    const parsed = this.safeParseJson(this.inputText());
+    if (parsed === null && this.inputText().trim()) {
+      this.errorMessage.set('Cannot format: input is not valid JSON.');
+      return;
+    }
+    if (parsed === null) return;
+    this.inputText.set(JSON.stringify(parsed, null, 2));
+    this.errorMessage.set('');
+  }
+
+  /** Compacts the input JSON to a single line in place. No-op with an error message if invalid. */
+  minifyInput(): void {
+    const parsed = this.safeParseJson(this.inputText());
+    if (parsed === null && this.inputText().trim()) {
+      this.errorMessage.set('Cannot minify: input is not valid JSON.');
+      return;
+    }
+    if (parsed === null) return;
+    this.inputText.set(JSON.stringify(parsed));
+    this.errorMessage.set('');
+  }
+
+  // === Standalone "Compare JSON" tool =====================================
+
+  setAppMode(mode: AppMode): void {
+    this.appMode.set(mode);
+    this.compareError.set('');
+  }
+
+  private compareTextSignal(side: CompareSide) {
+    return side === 'left' ? this.compareLeftText : this.compareRightText;
+  }
+
+  get parsedCompareLeft(): unknown {
+    return this.safeParseJson(this.compareLeftText());
+  }
+
+  get parsedCompareRight(): unknown {
+    return this.safeParseJson(this.compareRightText());
+  }
+
+  get compareDiff(): DiffNode | null {
+    const a = this.parsedCompareLeft;
+    const b = this.parsedCompareRight;
+    return a !== null && b !== null ? computeJsonDiff(a, b) : null;
+  }
+
+  get compareDiffSummary() {
+    const diff = this.compareDiff;
+    return diff ? summarizeDiff(diff) : null;
+  }
+
+  setCompareViewMode(side: CompareSide, mode: JsonViewMode): void {
+    if (side === 'left') this.compareLeftViewMode.set(mode);
+    else this.compareRightViewMode.set(mode);
+  }
+
+  formatCompare(side: CompareSide): void {
+    const textSignal = this.compareTextSignal(side);
+    const parsed = this.safeParseJson(textSignal());
+    if (parsed === null && textSignal().trim()) {
+      this.compareError.set(`Cannot format: ${side} panel is not valid JSON.`);
+      return;
+    }
+    if (parsed === null) return;
+    textSignal.set(JSON.stringify(parsed, null, 2));
+    this.compareError.set('');
+  }
+
+  minifyCompare(side: CompareSide): void {
+    const textSignal = this.compareTextSignal(side);
+    const parsed = this.safeParseJson(textSignal());
+    if (parsed === null && textSignal().trim()) {
+      this.compareError.set(`Cannot minify: ${side} panel is not valid JSON.`);
+      return;
+    }
+    if (parsed === null) return;
+    textSignal.set(JSON.stringify(parsed));
+    this.compareError.set('');
+  }
+
+  clearCompare(): void {
+    this.compareLeftText.set('');
+    this.compareRightText.set('');
+    this.compareError.set('');
+  }
+
   // Sample JSON for testing
 
   /**
@@ -82,6 +232,7 @@ export class App {
     this.isLanguageDropdownOpen.set(false);
     this.languageSearchQuery.set('');
   }
+
   async onTranslate(): Promise<void> {
     const text = this.inputText().trim();
     const language = this.selectedLanguage();

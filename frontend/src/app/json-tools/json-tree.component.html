@@ -1,0 +1,50 @@
+<div class="json-tree">
+  @if (value === null || value === undefined) {
+    <div class="tree-empty">No JSON to display.</div>
+  } @else {
+    <ng-container
+      *ngTemplateOutlet="node; context: { $implicit: value, key: null, depth: 0, path: 'root' }"
+    ></ng-container>
+  }
+</div>
+
+<ng-template #node let-value let-key="key" let-depth="depth" let-path="path">
+  @if (isContainer(value)) {
+    <div
+      class="tree-row container-row"
+      [style.paddingLeft.px]="depth * 16"
+      (click)="toggle(path, depth)"
+    >
+      <span class="toggle-arrow" [class.expanded]="isExpanded(path, depth)">▶</span>
+      @if (key !== null) {
+        <span class="tree-key">{{ key }}:</span>
+      }
+      <span class="tree-preview">{{ previewOf(value) }}</span>
+    </div>
+    @if (isExpanded(path, depth)) {
+      @for (entry of entriesOf(value); track entry.key) {
+        <ng-container
+          *ngTemplateOutlet="
+            node;
+            context: {
+              $implicit: entry.value,
+              key: entry.key,
+              depth: depth + 1,
+              path: path + '.' + entry.key
+            }
+          "
+        ></ng-container>
+      }
+      @if (entriesOf(value).length === 0) {
+        <div class="tree-row empty-row" [style.paddingLeft.px]="(depth + 1) * 16">(empty)</div>
+      }
+    }
+  } @else {
+    <div class="tree-row leaf-row" [style.paddingLeft.px]="depth * 16">
+      @if (key !== null) {
+        <span class="tree-key">{{ key }}:</span>
+      }
+      <span class="tree-value" [ngClass]="'type-' + typeOf(value)">{{ formatLeaf(value) }}</span>
+    </div>
+  }
+</ng-template>

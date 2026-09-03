@@ -1,0 +1,43 @@
+<div class="json-diff-tree">
+  @if (diff) {
+    <ng-container *ngTemplateOutlet="node; context: { $implicit: diff, depth: 0 }"></ng-container>
+  } @else {
+    <div class="diff-empty">Nothing to compare yet — both sides need valid JSON.</div>
+  }
+</div>
+
+<ng-template #node let-n let-depth="depth">
+  @if (n.children) {
+    <div
+      class="diff-row diff-container"
+      [ngClass]="'status-' + n.status"
+      [style.paddingLeft.px]="depth * 16"
+      (click)="toggle(n.path, depth)"
+    >
+      <span class="toggle-arrow" [class.expanded]="isExpanded(n.path, depth)">▶</span>
+      <span class="diff-key">{{ n.key }}:</span>
+      <span class="diff-preview">{{ '{' }}{{ n.children.length }} keys{{ '}' }}</span>
+    </div>
+    @if (isExpanded(n.path, depth)) {
+      @for (child of n.children; track child.path) {
+        <ng-container
+          *ngTemplateOutlet="node; context: { $implicit: child, depth: depth + 1 }"
+        ></ng-container>
+      }
+    }
+  } @else {
+    <div class="diff-row diff-leaf" [ngClass]="'status-' + n.status" [style.paddingLeft.px]="depth * 16">
+      <span class="diff-key">{{ n.key }}:</span>
+      @if (n.status === 'unchanged') {
+        <span class="diff-value">{{ formatValue(n.oldValue) }}</span>
+      } @else if (n.status === 'added') {
+        <span class="diff-value added">+ {{ formatValue(n.newValue) }}</span>
+      } @else if (n.status === 'removed') {
+        <span class="diff-value removed">− {{ formatValue(n.oldValue) }}</span>
+      } @else {
+        <span class="diff-value removed">− {{ formatValue(n.oldValue) }}</span>
+        <span class="diff-value added">+ {{ formatValue(n.newValue) }}</span>
+      }
+    </div>
+  }
+</ng-template>

@@ -1,0 +1,80 @@
+.json-diff-tree {
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-x: auto;
+}
+
+.diff-empty {
+  color: #888;
+  font-style: italic;
+  padding: 8px 0;
+}
+
+.diff-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: pre;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.diff-container {
+  cursor: pointer;
+  user-select: none;
+}
+
+.diff-container:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.toggle-arrow {
+  display: inline-block;
+  width: 12px;
+  transition: transform 0.15s ease;
+  color: #888;
+  flex-shrink: 0;
+}
+
+.toggle-arrow.expanded {
+  transform: rotate(90deg);
+}
+
+.diff-key {
+  color: #9cdcfe;
+  font-weight: 600;
+}
+
+.diff-preview {
+  color: #888;
+}
+
+.diff-value {
+  color: #d4d4d4;
+}
+
+.diff-value.added {
+  color: #4caf50;
+}
+
+.diff-value.removed {
+  color: #f44336;
+  text-decoration: line-through;
+}
+
+.status-added {
+  background: rgba(76, 175, 80, 0.08);
+}
+
+.status-removed {
+  background: rgba(244, 67, 54, 0.08);
+}
+
+.status-changed {
+  background: rgba(255, 193, 7, 0.08);
+}
+
+.status-unchanged {
+  opacity: 0.65;
+}

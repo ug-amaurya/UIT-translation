@@ -34,6 +34,83 @@ function loadTranslateModule() {
 
 let translate = loadTranslateModule();
 
+// Import Google Translate fallback (mirrors the same fallback-require pattern as bing above)
+function loadGoogleTranslateModule() {
+  try {
+    return require("./api/node_modules/@vitalets/google-translate-api").translate;
+  } catch (e) {
+    try {
+      return require("@vitalets/google-translate-api").translate;
+    } catch (e2) {
+      return null;
+    }
+  }
+}
+
+const translateWithGoogle = loadGoogleTranslateModule();
+
+// Languages the org's language master list (webportal.language / users.language,
+// seeded from language.constants.ts in UltraIntake-Cloud-DB) offers that
+// bing-translate-api has no code for at all. Routed to Google Translate instead.
+// Keep this list in sync with api/translate.js's copy of the same set.
+const GOOGLE_ONLY_LANGUAGES = new Set([
+  "ab", "ach", "alz", "awa", "ay", "bm", "btx", "bts", "bem", "bew", "br",
+  "bua", "ny", "cv", "crh", "din", "dov", "dz", "ee", "ff", "gaa", "gn",
+  "cnh", "haw", "hmn", "hrx", "cgg", "ktu", "ltg", "li", "luo", "mak", "chm",
+  "mni-mtei", "lus", "nr", "new", "nus", "om", "pag", "qu", "rom", "sg", "gd",
+  "shn", "szl", "ss", "ts", "ak",
+]);
+
+/**
+ * Translates a single string, routing to Google Translate for languages
+ * bing-translate-api doesn't support, and to bing-translate-api otherwise.
+ * Normalizes both providers' responses to bing's { translation, language } shape.
+ */
+async function translateOne(text, targetLanguage) {
+  if (GOOGLE_ONLY_LANGUAGES.has(targetLanguage.toLowerCase())) {
+    const result = await translateWithGoogle(text, { to: targetLanguage });
+    return { translation: result.text, language: { from: result.raw?.src } };
+  }
+  return translate(text, null, targetLanguage);
+}
+
+// Keys whose entire value (string, object, or array) must never be translated —
+// these hold structural/technical config, not user-facing text.
+// Keep this list in sync with api/translate.js and translation.service.ts
+// (this file additionally skips id/mapping/value/symbol/file*/subLabel* below,
+// which api/translate.js does not yet — see UIT-translation/CLAUDE.md).
+const NEVER_TRANSLATE_KEYS = new Set([
+  "id",
+  "mapping",
+  "autoPopulate",
+  "dependOnField",
+  "dependOnValue",
+  "advanceCondition",
+  "value",
+  "symbol",
+  "fileType",
+  "fileName",
+  "fileSize",
+  "subLabelFontStyle",
+  "subLabelHeadingColor",
+  "dateFormatAdvanceCondition",
+  "advanceValidation",
+  "bulkCodeList",
+  "codeList",
+  "codelistAdvanceCondition",
+]);
+
+// Keys whose string value should always be translated, even if it looks like
+// a short technical token (e.g. "Add") that shouldTranslateField would
+// otherwise skip. Keep this list in sync with api/translate.js and
+// translation.service.ts.
+const ALWAYS_TRANSLATE_KEYS = new Set([
+  "addButtonLabel",
+  "removeButtonLabel",
+  "previousButtonLabel",
+  "nextButtonLabel",
+]);
+
 // Helper function to determine if a value should be translated
 const shouldTranslateField = (key, value) => {
   // Skip if value is not a string or is empty
@@ -41,24 +118,7 @@ const shouldTranslateField = (key, value) => {
     return false;
   }
 
-  // Skip technical fields that shouldn't be translated
-  const skipFields = [
-    "id",
-    "mapping",
-    "autoPopulate",
-    "dependOnField",
-    "dependOnValue",
-    "advanceCondition",
-    "value",
-    "symbol",
-    "fileType",
-    "fileName",
-    "fileSize",
-    "subLabelFontStyle",
-    "subLabelHeadingColor",
-  ];
-
-  if (skipFields.includes(key)) {
+  if (NEVER_TRANSLATE_KEYS.has(key)) {
     return false;
   }
 
@@ -85,7 +145,7 @@ const translateManyConcurrently = async (strings, targetLanguage, concurrency = 
       if (i >= strings.length) return;
 
       try {
-        const result = await translate(strings[i], null, targetLanguage);
+        const result = await translateOne(strings[i], targetLanguage);
         results[i] = result.translation || strings[i];
       } catch (error) {
         results[i] = strings[i]; // Fall back to original text on error
@@ -106,7 +166,7 @@ const translateText = async (text, targetLanguage) => {
   }
 
   try {
-    const result = await translate(text, null, targetLanguage);
+    const result = await translateOne(text, targetLanguage);
     return result.translation || text;
   } catch (error) {
     return text; // Return original text if translation fails
@@ -143,9 +203,12 @@ const translateObjectDeep = async (obj, targetLanguage, path = "") => {
   for (const [key, value] of Object.entries(obj)) {
     const currentPath = path ? `${path}.${key}` : key;
 
-    if (typeof value === "string") {
+    if (NEVER_TRANSLATE_KEYS.has(key)) {
+      // Skip the whole subtree untouched, whether it's a string, object, or array
+      translatedObj[key] = value;
+    } else if (typeof value === "string") {
       // Check if this field should be translated
-      if (shouldTranslateField(key, value)) {
+      if (ALWAYS_TRANSLATE_KEYS.has(key) || shouldTranslateField(key, value)) {
         translatedObj[key] = await translateText(value, targetLanguage);
       } else {
         translatedObj[key] = value;
@@ -316,7 +379,7 @@ app.post("/api/translate", async (req, res) => {
         }
       } catch (parseError) {
         // Simple text translation
-        const result = await translate(translationInput, null, targetLanguage);
+        const result = await translateOne(translationInput, targetLanguage);
         translationResult = {
           translatedText: result.translation,
           sourceLanguage: result.language?.from || "auto-detected",
